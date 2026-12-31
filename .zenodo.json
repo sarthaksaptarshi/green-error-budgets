@@ -1,0 +1,22 @@
+{
+  "title": "Green Error Budgets: Converting Unused SLO Headroom into Energy Savings in SRE",
+  "description": "Code and simulation for the Green Error Budget (GREB) construct: spending unused SRE error-budget and latency headroom as deliberate energy and carbon reduction, under a formal in-budget guardrail. Evaluated on real CC-BY Google ClusterData2019 and Azure VM traces with the measured NESO GB grid carbon-intensity series. Companion artifact for the IEEE SusTech paper.",
+  "upload_type": "software",
+  "access_right": "open",
+  "license": "MIT",
+  "keywords": [
+    "site reliability engineering",
+    "error budget",
+    "service level objective",
+    "energy efficiency",
+    "carbon-aware computing",
+    "autoscaling",
+    "sustainable computing"
+  ],
+  "creators": [
+    { "name": "Krovi, Dilip Srinivas", "affiliation": "Citibank, Dallas, TX, USA" },
+    { "name": "Bandopadhyay, Sarthak Saptarshi", "affiliation": "Citibank, Dallas, TX, USA" },
+    { "name": "Mandala, Pruthviraj", "affiliation": "Tata Consultancy Services Ltd., Dallas, TX, USA" },
+    { "name": "Vadrevu, Siddardha", "affiliation": "Citibank, Dallas, TX, USA" }
+  ]
+}

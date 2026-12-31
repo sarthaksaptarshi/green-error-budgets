@@ -1,0 +1,14 @@
+# Core (reproduce results + figures)
+numpy>=1.24
+pandas>=2.0
+matplotlib>=3.7
+pyarrow>=12.0
+Pillow>=9.5
+
+# Run the notebook headlessly
+nbformat>=5.9
+nbclient>=0.8
+ipykernel>=6.25
+
+# Build the PDF/A-1b manuscript (also needs a TeX Live install with pdfx)
+pikepdf>=8.0

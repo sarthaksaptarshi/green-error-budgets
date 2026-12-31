@@ -1,0 +1,5 @@
+\Title{Green Error Budgets: Converting Unused SLO Headroom into Energy Savings in Site Reliability Engineering}
+\Author{Dilip Srinivas Krovi, Sarthak Saptarshi Bandopadhyay, Pruthviraj Mandala, Siddardha Vadrevu}
+\Keywords{site reliability engineering\sep error budget\sep service level objective\sep energy efficiency\sep carbon-aware computing\sep autoscaling\sep right-sizing\sep sustainable computing}
+\Subject{A Green Error Budget construct that spends unused SLO error-budget and latency headroom as deliberate energy and carbon reduction, evaluated on the real Google ClusterData2019 trace.}
+\Publisher{IEEE}

@@ -1,0 +1,557 @@
+%=============================================================================
+% Green Error Budgets: Converting Unused SLO Headroom into Energy Savings in SRE
+% IEEE SusTech 2027 -- "Green Computing and Climate-aware ICT Infrastructure"
+%
+% Build (PDF/A-1b required by EDAS):  ./build_pdfa.sh
+%   = pdflatex -> bibtex -> pdflatex -> pdflatex  (pdfx writes PDF/A-1b metadata,
+%     reading greb_sustech2027.xmpdata), then postprocess_pdfa.py strips the
+%     link annotations and bookmarks hyperref adds (EDAS: no hyperlinks/bookmarks).
+% NOTE: For camera-ready submission, replace the bundled IEEEtran.cls (v1.7a,
+% used here only to verify layout) with the official current IEEEtran from IEEE
+% or Overleaf. All quantitative values are produced by the accompanying Kaggle
+% notebook (greb_notebook.ipynb) from the real Google ClusterData2019 trace.
+%=============================================================================
+% SusTech-recommended margin overrides (must precede \documentclass):
+\newcommand{\CLASSINPUTtoptextmargin}{0.75in}
+\newcommand{\CLASSINPUTbottomtextmargin}{1.1in}
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithmic}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{url}
+
+% --- PDF/A-1b (ISO 19005-1), required by EDAS. Reads greb_sustech2027.xmpdata.
+% hyperref (pulled by pdfx) is configured to add no bookmarks and no visible
+% links; any residual link annotations are stripped in post-processing so the
+% final PDF has no hyperlinks and no bookmarks.
+\usepackage[a-1b]{pdfx}
+\hypersetup{bookmarks=false,pdfpagemode=UseNone,hidelinks,breaklinks=true}
+
+% Embed ToUnicode CMaps so text/symbol extraction (copy-paste, reviewer tools)
+% is clean even for two-column math-heavy pages.
+\input{glyphtounicode}
+\pdfgentounicode=1
+
+% TODO (camera-ready): set the permanent public artifact URL (GitHub/Zenodo).
+\newcommand{\artifacturl}{https://github.com/USER/green-error-budgets}
+
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+
+\begin{document}
+
+\title{Green Error Budgets: Converting Unused SLO\\
+Headroom into Energy Savings in Site Reliability Engineering}
+
+\author{%
+\IEEEauthorblockN{Dilip Srinivas Krovi}
+\IEEEauthorblockA{\textit{Citibank} \\ Dallas, TX, USA \\ krovidilipsrinivas@gmail.com}
+\and
+\IEEEauthorblockN{Sarthak Saptarshi Bandopadhyay}
+\IEEEauthorblockA{\textit{Citibank} \\ Dallas, TX, USA \\ sarthaksb@ieee.org}
+\and
+\IEEEauthorblockN{Pruthviraj Mandala}
+\IEEEauthorblockA{\textit{Tata Consultancy Services Ltd.} \\ Dallas, TX, USA \\ pruthvirajmandala@gmail.com}
+\and
+\IEEEauthorblockN{Siddardha Vadrevu}
+\IEEEauthorblockA{\textit{Citibank} \\ Dallas, TX, USA \\ vrsiddartha@gmail.com}
+}
+
+\maketitle
+
+%------------------------------------------------------------------- ABSTRACT
+\begin{abstract}
+Site Reliability Engineering (SRE) governs service risk with \emph{error
+budgets}: the small fraction of requests a Service Level Objective (SLO)
+permits to fail or exceed a latency threshold. In practice this budget is
+routinely under-spent---highly available services operate with large,
+perpetually unused reliability margins. We argue that this margin is a
+first-class, climate-relevant resource. We introduce the \emph{Green Error
+Budget} (GREB), an SRE construct that deliberately spends unused
+error-budget and latency headroom as energy reduction---through deeper
+right-sizing and controlled utilization increases---while a formal guardrail
+keeps the expected SLO violation rate within the remaining budget. We
+formalize headroom, a budget-modulated actuation law, and a provable
+per-window safety constraint, and evaluate GREB in a deterministic simulation
+driven by real, open CC-BY data: the Google ClusterData2019 utilization trace
+and the measured GB grid carbon-intensity series. Across a 28-day horizon of
+roughly 12.6 billion requests, GREB reduces energy by 8.8 percent and
+operational carbon by 8.8 percent versus a utilization-target autoscaler while
+holding SLO adherence at 99.97 percent and consuming only 33.8 percent of the
+error budget; the result is reproduced on a second real trace (Azure VM). A
+carbon-aware variant preserves more budget for comparable savings, achieving
+roughly 1.2 times the carbon reduction per unit of budget spent. We further
+show how the savings depend on the static baseline set-point and on latency
+tail heaviness. GREB provides a conceptual and empirical bridge between reliability
+governance and sustainability.
+\end{abstract}
+
+\begin{IEEEkeywords}
+site reliability engineering, error budget, service level objective,
+energy efficiency, carbon-aware computing, autoscaling, right-sizing,
+sustainable computing
+\end{IEEEkeywords}
+
+%--------------------------------------------------------------- INTRODUCTION
+\section{Introduction}
+Data centers account for an estimated $1$--$1.5\%$ of global electricity use,
+and demand continues to grow with cloud and AI workloads~\cite{masanet2020recalibrating}.
+A large share of that energy is spent provisioning \emph{reliability}:
+latency-critical, Tier-1 services are deliberately over-provisioned so that
+tail latency and availability stay comfortably inside their SLOs even under
+bursts and partial failures. The reliability discipline that governs this
+trade-off is Site Reliability Engineering (SRE), whose central instrument is
+the \emph{error budget}: if an SLO promises $99.9\%$ of requests served under
+a latency threshold, then $0.1\%$ is an explicit, spendable allowance for
+failure~\cite{beyer2016sre,beyer2018workbook}.
+
+A well-run service typically consumes only a fraction of this budget: the
+margin exists precisely so that it is \emph{not} fully used. The surplus is
+usually treated either as pure safety or as license to ship riskier
+features~\cite{beyer2018workbook}. We make a different observation: unused
+error budget is stored, climate-relevant slack. Every increment of headroom
+corresponds to capacity---replicas, cores, clock cycles---held in reserve and
+drawing power while contributing little to the realized SLO. If that slack can
+be spent \emph{as energy reduction} without breaching the SLO, reliability
+margin becomes a lever for sustainability.
+
+We introduce the \textbf{Green Error Budget (GREB)}: an SRE construct that
+converts unused SLO headroom into deliberate energy savings. The controller
+measures remaining budget, translates it into an allowable utilization
+increase (fewer or throttled replicas), and actuates right-sizing up to a
+guardrail that bounds the expected violation rate by the remaining budget. The
+contribution is both conceptual---treating the error budget as an energy
+resource with an explicit exchange rate---and empirical.
+
+\noindent\textbf{Contributions.}
+\begin{itemize}
+\item We formalize the Green Error Budget: definitions of consumed budget and
+per-window headroom, a budget-modulated actuation law converting headroom into
+an energy action, and a provable guardrail bounding expected violations by the
+remaining budget (Section~\ref{sec:model}).
+\item We give a controller and a deterministic, resource-budgeted simulation
+methodology, reproducible on free-tier infrastructure and driven by real open
+CC-BY workload traces (Google, Azure) and the real GB grid carbon-intensity
+series (Sections~\ref{sec:method}--\ref{sec:setup}).
+\item We quantify the reliability--energy exchange: an $8.8\%$ energy and
+carbon reduction at $99.97\%$ SLO adherence, a concave savings-vs-headroom
+curve, and a carbon-aware variant with higher carbon efficiency per unit of
+budget; and we report sensitivity to the static baseline and to heavy-tailed
+latency (Section~\ref{sec:results}).
+\end{itemize}
+
+%---------------------------------------------------------------- RELATED WORK
+\section{Related Work}
+\textbf{Error budgets and SLOs.} Error budgets are the operational core of
+SRE~\cite{beyer2016sre,beyer2018workbook}; Mogul and Wilkes caution that
+single ``nines'' poorly capture user-visible reliability and argue for
+budget-aware metrics~\cite{mogul2019nines}. This literature treats the budget
+as a risk ledger for feature velocity; we repurpose the same ledger as an
+energy resource.
+
+\textbf{Energy-proportional and latency-critical computing.} Barroso and
+H\"olzle motivated energy-proportional hardware because servers spend much
+time at low utilization~\cite{barroso2007proportional,barroso2018datacenter}.
+PEGASUS~\cite{lo2014pegasus} and Adrenaline~\cite{hsu2015adrenaline} exploit
+latency slack via power capping and per-query voltage boosting at the node and
+microarchitectural level. GREB operates one layer up, at the service/SLO
+control plane, using the \emph{error budget} itself---not an instantaneous
+latency target---as the control signal, which makes savings directly
+accountable against reliability commitments.
+
+\textbf{Right-sizing and cluster management.} Autoscalers and schedulers such
+as AutoScale~\cite{gandhi2012autoscale} and Quasar~\cite{delimitrou2014quasar},
+and production systems like Borg~\cite{verma2015borg}, target utilization or
+QoS set-points. These set-points are static policy choices; GREB makes the
+effective set-point a function of remaining error budget, tightening it only
+when the budget is at risk.
+
+\textbf{Carbon-aware computing.} Temporal shifting~\cite{wiesner2021waitawhile},
+carbon-aware load management~\cite{radovanovic2023carbonaware}, and holistic
+design frameworks~\cite{acun2023carbonexplorer} reduce carbon by moving or
+reshaping flexible work. GREB is complementary: it creates flexibility from
+reliability margin for latency-sensitive services that cannot be deferred, and
+composes naturally with carbon-intensity signals and the SCI
+accounting standard~\cite{gsf2024sci}. To our knowledge, treating the SRE error
+budget as the actuation variable for energy and carbon reduction, with a formal
+in-budget safety guarantee, is new.
+
+%--------------------------------------------------- SYSTEM MODEL & PROBLEM
+\section{System Model and Problem Formulation}
+\label{sec:model}
+Consider a horizontally scaled, latency-critical service observed over
+$W$ discrete windows $t=1,\dots,W$. In window $t$ the service receives
+$N_t$ requests at mean arrival rate $\lambda_t$ and runs $n_t$ identical
+replicas, each with service rate $\mu$ (req/s). The offered utilization is
+$u_t = \lambda_t/(\mu n_t)$. A request \emph{violates} the SLO if its
+response time exceeds a threshold $\tau$.
+
+\textbf{Latency model.} Treating each replica as an $M/M/1$ station, the
+sojourn time is exponential and the per-request violation probability is
+\begin{equation}
+p(u_t) \;=\; \Pr[\text{latency} > \tau] \;=\; e^{-\kappa\,(1-u_t)},
+\qquad \kappa \equiv \tau\mu,
+\label{eq:pviol}
+\end{equation}
+for $u_t<1$ (and $p=1$ at saturation), where $\kappa$ is a dimensionless SLO
+tightness. Higher utilization (fewer replicas) monotonically raises the
+violation probability.
+
+\textbf{Error budget.} For an SLO target $S$ (fraction of compliant requests)
+over the budget window, the \emph{error budget} is
+\begin{equation}
+\mathrm{EB} \;=\; 1 - S .
+\label{eq:eb}
+\end{equation}
+The \emph{consumed budget} up to window $t$ is the observed violation fraction
+\begin{equation}
+b(t) \;=\; \frac{\sum_{k\le t} V_k}{\sum_{k\le t} N_k},
+\qquad V_k = p(u_k)\,N_k ,
+\label{eq:consumed}
+\end{equation}
+and the remaining, normalized \emph{headroom} is
+\begin{equation}
+h(t) = \mathrm{EB} - b(t),
+\qquad
+r(t) = \frac{\max\{0,\,h(t)\}}{\mathrm{EB}} \in [0,1].
+\label{eq:headroom}
+\end{equation}
+
+\textbf{Energy and carbon.} With a linear (energy-proportional) node power
+model $P(u)=P_{\mathrm{idle}}+(P_{\mathrm{peak}}-P_{\mathrm{idle}})\,u$ and
+window length $\Delta t$, energy and operational carbon over the horizon are
+\begin{equation}
+E=\!\sum_{t}\! n_t\,P(u_t)\,\Delta t,
+\quad
+G=\!\sum_{t}\! n_t\,P(u_t)\,\Delta t\,I_t ,
+\label{eq:energy}
+\end{equation}
+where $I_t$ is grid carbon intensity (gCO\textsubscript{2}e/kWh).
+
+\textbf{Problem.} Choose $\{n_t\}$ to minimize $E$ (or $G$) subject to staying
+within the error budget, $b(W)\le \mathrm{EB}$. Over-provisioning (small
+$u_t$) wastes energy via idle power; aggressive consolidation (large $u_t$)
+burns budget through~\eqref{eq:pviol}. GREB navigates this trade-off online.
+
+%------------------------------------------------------------------ METHOD
+\section{Methodology}
+\label{sec:method}
+\textbf{Baseline.} A standard utilization-target autoscaler provisions
+$n_t^{\mathrm{base}}=\lceil \lambda_t/(\mu\,U_{\mathrm{base}})\rceil$ for a
+fixed target $U_{\mathrm{base}}$, clamped to $[n_{\min},n_{\max}]$. This is the
+common HPA-style policy and consumes little budget by design.
+
+\textbf{GREB controller.} GREB replaces the static target with a
+budget-modulated one. Given headroom $r(t)$ from~\eqref{eq:headroom}, it sets
+\begin{align}
+U_g(t) &= U_{\mathrm{base}} + r(t)\,\bigl(U_{\mathrm{cap}}-U_{\mathrm{base}}\bigr),
+\nonumber\\
+n_t^{\mathrm{greb}} &= \Bigl\lceil \lambda_t/\bigl(\mu\,U_g(t)\bigr)\Bigr\rceil ,
+\label{eq:actuation}
+\end{align}
+so abundant headroom ($r\!\to\!1$) pushes utilization up and sheds replicas,
+while a nearly exhausted budget ($r\!\to\!0$) reverts to the safe baseline.
+
+\textbf{Guardrail (safety).} The actuation is capped at a utilization
+$U^\star$ chosen so a single window can consume at most its budget share. Setting
+$p(U^\star)=\alpha\,\mathrm{EB}$ in~\eqref{eq:pviol} gives the closed form
+\begin{equation}
+U^\star \;=\; 1 + \frac{\ln(\alpha\,\mathrm{EB})}{\kappa},
+\qquad U_g(t)\le U^\star ,
+\label{eq:guardrail}
+\end{equation}
+with per-window risk factor $\alpha\in(0,1]$; we use $\alpha=1$ throughout, and
+$\alpha<1$ reserves an explicit safety margin (see Section~\ref{sec:results} on
+tail mis-specification). Because $p(U_g(t))\le \mathrm{EB}$ for every
+window, the expected per-window violations obey
+$\mathbb{E}[V_t]=p(U_g(t))\,N_t\le \mathrm{EB}\,N_t$, so the expected
+cumulative violation rate never exceeds $\mathrm{EB}$: expected violations stay
+bounded by the remaining budget. Equation~\eqref{eq:guardrail} is the formal
+link between the SLO and the maximum safe energy action.
+
+\textbf{Carbon-aware GREB.} When a carbon-intensity signal $I_t$ is available,
+headroom is spent preferentially when the grid is dirty: the spend factor
+becomes $r(t)\,w(I_t)$ with $w$ increasing in normalized $I_t$ (still capped by
+\eqref{eq:guardrail}). This concentrates reliability expenditure where each
+avoided kWh removes the most carbon.
+
+The controller is classical and analytical---no machine learning---so it is
+deterministic under a fixed seed and cheap to run. The only state is the two
+running sums in~\eqref{eq:consumed}.
+
+%--------------------------------------------------------- EXPERIMENTAL SETUP
+\section{Experimental Setup}
+\label{sec:setup}
+\textbf{Workload.} Demand is driven by a real, open CC-BY trace: the Google
+ClusterData2019 instance-usage series---datacenter-wide average CPU utilization
+at 5-minute resolution for one month~\cite{googleclusterdata2019,alejandro2024traces}.
+This yields $W=8{,}064$ five-minute windows ($28$ days); scaling the normalized
+utilization curve to a reference arrival rate gives
+$\approx\!1.26\times10^{10}$ requests, with the baseline autoscaler operating
+near $U_{\mathrm{base}}=0.55$. We repeat the study on a second real trace, the
+Azure VM dataset~\cite{azuredataset2017}, to check robustness.
+
+\textbf{Carbon intensity.} We use the \emph{measured} GB grid carbon-intensity
+series published by the National Energy System Operator (NESO) Carbon Intensity
+API~\cite{neso2024ci} (CC-BY), accessed via an open mirror~\cite{osuked}: a
+28-day span of the half-hourly \emph{actual} series (mean
+$214$~gCO\textsubscript{2}e/kWh, range $75$--$302$), linearly resampled to the
+5-minute window grid.
+
+\textbf{Parameters.} $\mu=88$~req/s per replica; $\tau=250$~ms, giving
+$\kappa=\tau\mu=22$; SLO target $S=99.9\%$, so $\mathrm{EB}=10^{-3}$ and, with
+$\alpha=1$, the guardrail is $U^\star=0.686$ from~\eqref{eq:guardrail}. The
+per-node power model uses $P_{\mathrm{idle}}=120$~W and $P_{\mathrm{peak}}=250$~W,
+representative of a commodity server~\cite{barroso2007proportional}. All seeds
+are fixed (\texttt{seed=20270115}). The arrival scale and power constants are
+illustrative; the \emph{relative} savings, not absolute magnitudes, are the
+object of study. A seeded synthetic workload reproduces the reported relative
+savings to within $0.1$ percentage point as a cross-check.
+
+\textbf{Metrics.} Total energy (kWh) and operational carbon
+(kgCO\textsubscript{2}e) from~\eqref{eq:energy}; SLO adherence
+$1-b(W)$; fraction of error budget consumed $b(W)/\mathrm{EB}$; and
+request-weighted mean utilization.
+
+\textbf{Artifact availability.} The notebook (which pulls the CC-BY traces
+directly), simulation code, figures, and a reproducibility checklist are
+available under an open license at \texttt{\artifacturl}.
+
+%------------------------------------------------------------------ RESULTS
+\section{Results and Discussion}
+\label{sec:results}
+Table~\ref{tab:results} summarizes the three policies.
+
+\begin{table}[t]
+\caption{Energy, carbon, and reliability per policy over the 28-day horizon
+(real Google ClusterData2019 workload + real NESO carbon intensity;
+$1.26\times10^{10}$ requests; $\mathrm{EB}=10^{-3}$).}
+\label{tab:results}
+\centering
+\small
+\begin{tabular}{@{}l r r r@{}}
+\toprule
+\textbf{Metric} & \textbf{Baseline} & \textbf{GREB-Energy} & \textbf{GREB-Carbon} \\
+\midrule
+Energy (kWh)                    & 13866.3 & 12647.3 & 12829.3 \\
+Carbon (kgCO\textsubscript{2}e) & 2972.3  & 2711.1  & 2742.9 \\
+Energy saved                    & ---     & 8.8\%   & 7.5\% \\
+Carbon saved                    & ---     & 8.8\%   & 7.7\% \\
+SLO adherence                   & 99.9953\% & 99.9662\% & 99.9747\% \\
+Budget consumed                 & 4.7\%   & 33.8\%  & 25.3\% \\
+Mean utilization                & 0.547   & 0.637   & 0.622 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Energy and carbon.} GREB-Energy cuts energy from $13866.3$ to
+$12647.3$~kWh ($-8.8\%$, $-1219$~kWh over the month) and carbon by the same
+$8.8\%$ ($-261$~kgCO\textsubscript{2}e), purely by spending reliability
+margin the baseline left idle. Notably, replica-hours fall by $14.0\%$ while
+energy falls by only $8.8\%$: as utilization rises from $0.547$ to $0.637$,
+per-node power rises along the energy-proportionality curve and partially
+offsets the capacity removed---a direct, quantified consequence
+of~\eqref{eq:energy} and non-ideal energy
+proportionality~\cite{barroso2007proportional}.
+
+\textbf{Safety is preserved.} The central claim is that savings do not breach
+the SLO. Fig.~\ref{fig:burndown} shows cumulative budget consumption: the
+baseline uses $4.7\%$ of the budget, GREB-Energy $33.8\%$, and GREB-Carbon
+$25.3\%$---all far below the $100\%$ limit. Fig.~\ref{fig:safety} confirms that
+the per-day violation rate stays strictly under the $10^{-3}$ target for every
+day, as guaranteed by~\eqref{eq:guardrail}. Overall SLO adherence remains
+$99.97\%$ for GREB versus $99.995\%$ for the baseline---a reliability
+difference invisible to users but a meaningful, deliberately-spent energy
+dividend.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig1.png}
+\caption{Error-budget burn-down: cumulative budget consumed (as \% of
+$\mathrm{EB}$) with and without the green policy. Both GREB variants spend more
+budget than the baseline yet remain far below the budget limit.}
+\label{fig:burndown}
+\end{figure}
+
+\textbf{The reliability--energy exchange rate.} Fig.~\ref{fig:tradeoff} sweeps
+controller aggressiveness, tracing energy saved against error budget spent. The
+curve is concave: the first increments of headroom yield the steepest savings,
+with diminishing returns as the guardrail is approached. This gives operators a
+principled dial---choose how much of a perpetually-unused budget to convert,
+with a known marginal return.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig2.png}
+\caption{Energy saved versus error budget spent (aggressiveness sweep). The
+concave frontier shows diminishing returns; the star marks the operating point
+used in Table~\ref{tab:results}.}
+\label{fig:tradeoff}
+\end{figure}
+
+\textbf{Latency impact is bounded.} Fig.~\ref{fig:cdf} overlays the
+request-latency CDFs. GREB shifts the tail outward modestly but the entire
+distribution clears the $250$~ms SLO threshold with margin; the shift lives in
+the sub-SLO region where it is, by construction, free.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig3.png}
+\caption{Latency CDF (tail region) for baseline vs.\ GREB-Energy. GREB trades a
+small amount of sub-threshold latency slack; almost all mass remains well below
+the $250$~ms SLO.}
+\label{fig:cdf}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig4.png}
+\caption{Safety: per-day SLO violation rate for both GREB variants stays below
+the $10^{-3}$ target every day, as guaranteed by the guardrail~\eqref{eq:guardrail}.}
+\label{fig:safety}
+\end{figure}
+
+\textbf{Carbon-awareness (measured grid trace).} On the real NESO series,
+energy-only throttling already captures most carbon savings, so GREB-Carbon's
+absolute reduction ($7.5\%$ energy, $7.7\%$ carbon) is slightly lower. Its value
+is budget efficiency: it delivers those savings while consuming only $25.3\%$ of
+the budget versus $33.8\%$, i.e.\ roughly $1.2\times$ the carbon removed per unit
+of error budget spent ($909$ vs.\ $774$~kgCO\textsubscript{2}e per unit of EB).
+The $7.5\%$ (vs.\ $8.8\%$) energy figure arises because GREB-Carbon lowers its
+effective utilization cap during low-carbon hours, declining to spend headroom
+when each avoided kWh removes little carbon. Where preserving budget is valued alongside carbon,
+carbon-awareness is preferable; where raw savings dominate, energy-only is.
+
+\textbf{Robustness across traces.} Repeating the study on the Azure VM
+trace~\cite{azuredataset2017} yields the same figures---$8.8\%$ energy and carbon
+reduction at $99.97\%$ adherence ($33.8\%$ budget)---confirming the savings
+derive from the utilization band $[U_{\mathrm{base}},U^\star]$ rather than a
+specific demand shape.
+
+\textbf{Static baseline vs.\ dynamic modulation.} Table~\ref{tab:static} sweeps
+the static set-point $U_{\mathrm{base}}$. A static set-point spends budget
+open-loop: at $U_{\mathrm{base}}=0.65$ the baseline alone consumes $41.9\%$ of
+the budget, with no feedback to arrest an adverse shift. GREB's gain over its own
+baseline shrinks as the baseline tightens ($13.6\%$ at $0.50$ to $1.3\%$ at
+$0.65$) because less headroom remains. The distinction is safety, not just
+magnitude: raising a static set-point is open-loop, whereas GREB gates on
+remaining budget and reverts under pressure.
+
+\begin{table}[t]
+\caption{Static-baseline sweep (Google workload, real carbon). A tighter static
+set-point consumes budget open-loop; GREB adds budget-gated savings on top.}
+\label{tab:static}
+\centering\small
+\begin{tabular}{@{}r r r r@{}}
+\toprule
+$U_{\mathrm{base}}$ & Baseline budget & GREB energy saved & GREB budget \\
+\midrule
+0.50 & 1.6\%  & 13.6\% & 28.7\% \\
+0.55 & 4.7\%  & 8.8\%  & 33.8\% \\
+0.60 & 14.1\% & 4.6\%  & 41.9\% \\
+0.65 & 41.9\% & 1.3\%  & 58.2\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Heavy-tailed latency.} The exponential $M/M/1$ tail~\eqref{eq:pviol} is
+optimistic near saturation. We re-evaluate under an $M/G/1$
+Pollaczek--Khinchine correction $\kappa_{\mathrm{eff}}=\kappa\cdot 2/(1+C_v^2)$
+for coefficient of variation $C_v\ge 1$ (Table~\ref{tab:tail}). Two findings.
+(i)~A controller that assumes $M/M/1$ but faces a heavier tail overruns:
+realized budget use rises to $75\%$ at $C_v=1.25$, and the nominal baseline
+itself breaches the SLO at $C_v=1.5$ ($218\%$ of budget). GREB's budget feedback
+limits but cannot cure this---it reverts toward a baseline that is itself unsafe.
+(ii)~Recomputing the guardrail from the measured tail ($U^\star$ via
+$\kappa_{\mathrm{eff}}$, equivalently $\alpha<1$) restores per-window
+compliance but shrinks the safe headroom: achievable savings fall to $2.2\%$ at
+$C_v=1.25$ and to $\approx\!0$ at $C_v=1.5$, where $U^\star<U_{\mathrm{base}}$.
+GREB's savings are thus contingent on a genuinely SLO-compliant, light-tailed
+baseline, and the controller must be parameterized with each service's measured
+tail.
+
+\begin{table}[t]
+\caption{Heavy-tail ($M/G/1$) sensitivity (Google workload, real carbon).
+``Budget'' is error budget consumed if the controller assumes $M/M/1$;
+``Saved'' is energy saved once the guardrail is corrected to the measured tail.}
+\label{tab:tail}
+\centering\small
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}ccccc@{}}
+\toprule
+$C_v$ & $\kappa_{\mathrm{eff}}$ & $U^\star_{\mathrm{corr}}$ & Budget & Saved \\
+\midrule
+1.00 & 22.0 & 0.686 & 33.8\%  & 8.8\% \\
+1.25 & 17.2 & 0.598 & 75.1\%  & 2.2\% \\
+1.50 & 13.5 & 0.490 & 218\%   & $\approx$0\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Transient budget under bursts.} Injecting a $3\times$ one-hour demand
+spike on day~1 drives the \emph{cumulative} budget ratio to a transient peak of
+$90\%$ before it relaxes to $33.8\%$ as the horizon accumulates---a
+small-denominator effect that also explains the day-1 transient in
+Fig.~\ref{fig:burndown}, not controller oscillation. The guardrail holds
+per-window utilization at $\le U^\star$ throughout and utilization returns to its
+nominal trajectory monotonically. A rolling (rather than cumulative) budget
+window would remove the transient in deployment.
+
+%------------------------------------------------------- THREATS TO VALIDITY
+\section{Threats to Validity}
+\textbf{Construct validity.} This is a simulation of latency and power atop a
+real workload and a real carbon-intensity trace. The $M/M/1$ tail
+in~\eqref{eq:pviol} and the linear power model are standard but simplified; we
+quantify the effect of heavier tails in Table~\ref{tab:tail} and find the
+guarantee holds only when the guardrail is parameterized with the measured tail.
+We report relative savings and a conservative (per-window) guardrail, and expose
+all parameters.
+
+\textbf{Internal validity.} Headline numbers are driven by the real Google
+ClusterData2019 workload and the measured NESO carbon-intensity
+series~\cite{neso2024ci,osuked}, and are reproduced on the Azure VM
+trace~\cite{azuredataset2017}; a seeded synthetic workload reproduces the same
+relative savings as an independent cross-check. Absolute energy depends on an
+assumed arrival scale and power constants, so we report relative savings.
+
+\textbf{External validity.} We model a single stateless, horizontally scalable,
+latency-critical tier. Stateful services, cold-start costs, hardware
+heterogeneity, and multi-tier coupling will temper savings; GREB should be seen
+as governance scaffolding, with the exchange rate re-measured per service.
+
+\textbf{Operational validity.} Spending reliability margin reduces resilience
+to correlated failures. The guardrail bounds \emph{expected} violations, not
+worst-case bursts; production use should pair GREB with burst reserves,
+circuit-breaking, and a rapid revert-to-baseline path when budget burn
+accelerates.
+
+%--------------------------------------------------------------- CONCLUSION
+\section{Conclusion and Future Work}
+We introduced the Green Error Budget, reframing unused SRE error-budget and
+latency headroom as a spendable energy and carbon resource. We formalized
+headroom, a budget-modulated actuation law, and a provable in-budget guardrail,
+and showed in a reproducible simulation that converting perpetually-idle
+reliability margin yields an $8.8\%$ energy and carbon reduction at $99.97\%$
+SLO adherence, with a concave, operator-tunable exchange rate and a
+carbon-aware variant that trades absolute savings for budget efficiency.
+
+Future work includes validation on production traces and live services;
+richer latency and power models; horizon-amortized and risk-aware guardrails
+that safely spend more budget; composition with DVFS~\cite{lo2014pegasus} and
+temporal/spatial carbon shifting~\cite{wiesner2021waitawhile,radovanovic2023carbonaware};
+and standardized reporting of ``green budget'' savings under the SCI
+specification~\cite{gsf2024sci}. Error budgets already quantify how much
+reliability a service may spend; we argue they should also quantify how much
+energy it can save.
+
+%--------------------------------------------------------------- REFERENCES
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
+
+\end{document}

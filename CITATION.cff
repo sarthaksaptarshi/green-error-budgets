@@ -1,0 +1,42 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it using these metadata."
+title: "Green Error Budgets: Converting Unused SLO Headroom into Energy Savings in SRE"
+abstract: >-
+  Code and simulation for the Green Error Budget (GREB) construct: spending unused
+  SRE error-budget and latency headroom as deliberate energy and carbon reduction,
+  under a formal in-budget guardrail. Evaluated on real CC-BY Google ClusterData2019
+  and Azure VM traces with the measured NESO GB grid carbon-intensity series.
+type: software
+license: MIT
+version: "1.0.0"
+date-released: "2026-12-31"
+keywords:
+  - site reliability engineering
+  - error budget
+  - service level objective
+  - energy efficiency
+  - carbon-aware computing
+  - autoscaling
+  - sustainable computing
+authors:
+  - given-names: "Dilip Srinivas"
+    family-names: "Krovi"
+    affiliation: "Citibank, Dallas, TX, USA"
+    email: "krovidilipsrinivas@gmail.com"
+  - given-names: "Sarthak Saptarshi"
+    family-names: "Bandopadhyay"
+    affiliation: "Citibank, Dallas, TX, USA"
+    email: "sarthaksb@ieee.org"
+  - given-names: "Pruthviraj"
+    family-names: "Mandala"
+    affiliation: "Tata Consultancy Services Ltd., Dallas, TX, USA"
+    email: "pruthvirajmandala@gmail.com"
+  - given-names: "Siddardha"
+    family-names: "Vadrevu"
+    affiliation: "Citibank, Dallas, TX, USA"
+    email: "vrsiddartha@gmail.com"
+# After archiving on Zenodo, uncomment and fill the DOI:
+# identifiers:
+#   - type: doi
+#     value: 10.5281/zenodo.XXXXXXX
+#     description: "Archived snapshot of this repository"
